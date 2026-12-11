@@ -1829,12 +1829,21 @@
 
 .amm-list-file-cell {
   padding: 10px 16px !important;
+  overflow: hidden;
 }
 
 .amm-list-file-wrap {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.amm-list-file-info {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 
 .amm-list-thumb {
@@ -1868,6 +1877,9 @@
   color: var(--amm-dark);
   display: block;
   margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .amm-list-title a {

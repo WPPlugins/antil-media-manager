@@ -1,6 +1,6 @@
 /**
  * Antil Media Manager - Media Library Thumbnail Recovery
- * Version: 1.0.2.4
+ * Version: 1.0.2.5
  */
 (function () {
     'use strict';
@@ -9,7 +9,7 @@
         var imgs = document.querySelectorAll('.attachments-browser img, .attachment-preview img, .media-frame img');
         imgs.forEach(function (img) {
             if (img.dataset.antilmmChecked) return;
-            if (!img.src || img.src.indexOf('/antilmm-media/') === -1) return;
+            if (!img.src || img.src.indexOf('/amm-media/') === -1) return;
             img.dataset.antilmmChecked = '1';
 
             if (img.complete && img.naturalWidth === 0) {

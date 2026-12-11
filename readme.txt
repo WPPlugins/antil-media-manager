@@ -5,7 +5,7 @@ Tags: google drive, cloud storage, media library, offload media, webp
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.2.4
+Stable tag: 1.0.2.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,11 @@ Never. Your password is never seen or stored. Antil Media Manager connects exclu
 
 == Changelog ==
 
+= 1.0.2.5 =
+* Performance: Optimized Frontend Media Resync with bulk database operations for fast, timeout-free syncing on large Media Libraries.
+* Fix: Automatically removes orphaned and deleted attachment records during Resync and media deletion to keep cloud media counts accurate.
+* Enhancement: Added live progress spinner and detailed sync summary notice when clicking Resync.
+
 = 1.0.2.4 =
 * Security: Added active-content protection in the media proxy so scriptable formats (SVG, HTML, XML, JS) are never served inline and are forced as sandboxed downloads with `X-Content-Type-Options: nosniff`.
 * Fix: Updated `ANTILMM_Cloud_Explorer::create_table()` SQL syntax for `dbDelta()` compatibility (removed `IF NOT EXISTS` and tightened `drive_id` index width).
@@ -125,5 +130,5 @@ Never. Your password is never seen or stored. Antil Media Manager connects exclu
 
 == Upgrade Notice ==
 
-= 1.0.2.4 =
-Security and dbDelta() database activation compatibility update.
+= 1.0.2.5 =
+Fast bulk SQL Resync for large media libraries and automatic ghost/orphan row cleanup.

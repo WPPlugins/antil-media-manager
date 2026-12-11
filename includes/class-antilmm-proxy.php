@@ -3,8 +3,8 @@
  * Antil Media Manager — Universal Cloud Media Proxy & Byte-Range Streamer
  *
  * Supports:
- * - /antilmm-media/{user_id}/{file_id}/{seo-filename.ext}
- * - /antilmm-media/{user_id}/{file_id}/
+ * - /amm-media/{user_id}/{file_id}/{seo-filename.ext}
+ * - /amm-media/{user_id}/{file_id}/
  * - Images, Video (HTTP 206 Range Streaming), Audio (HTTP 206), Documents, Spreadsheets, Archives
  *
  * @package Antil_Media_Manager
@@ -104,11 +104,11 @@ class ANTILMM_Proxy {
 	}
 
 	/**
-	 * Register rewrite rules for /antilmm-media/ with optional filename.
+	 * Register rewrite rules for /amm-media/ with optional filename.
 	 */
 	public function register_rewrite_rules() {
 		add_rewrite_rule(
-			'^antilmm-media/([0-9]+)/([a-zA-Z0-9_-]+)(?:/([^/]+))?/?$',
+			'^amm-media/([0-9]+)/([a-zA-Z0-9_-]+)(?:/([^/]+))?/?$',
 			'index.php?antilmm_drive_user_id=$matches[1]&antilmm_drive_file_id=$matches[2]&antilmm_drive_filename=$matches[3]',
 			'top'
 		);
@@ -142,7 +142,7 @@ class ANTILMM_Proxy {
 			if ( ! empty( $home_path ) && 0 === strpos( $req_path, $home_path . '/' ) ) {
 				$req_path = substr( $req_path, strlen( $home_path ) + 1 );
 			}
-			if ( preg_match( '#^antilmm-media/(\d+)/([a-zA-Z0-9_-]+)(?:/([^/]+))?#i', $req_path, $matches ) ) {
+			if ( preg_match( '#^amm-media/(\d+)/([a-zA-Z0-9_-]+)(?:/([^/]+))?#i', $req_path, $matches ) ) {
 				$user_id  = absint( $matches[1] );
 				$file_id  = sanitize_text_field( $matches[2] );
 				$filename = isset( $matches[3] ) ? sanitize_file_name( rawurldecode( $matches[3] ) ) : '';
@@ -610,7 +610,7 @@ class ANTILMM_Proxy {
 	 * @return string
 	 */
 	public static function get_proxied_url( $user_id, $file_id, $version = 0, $filename = '' ) {
-		$base_path = '/antilmm-media/' . absint( $user_id ) . '/' . rawurlencode( $file_id );
+		$base_path = '/amm-media/' . absint( $user_id ) . '/' . rawurlencode( $file_id );
 		if ( ! empty( $filename ) ) {
 			$clean_name = sanitize_file_name( wp_basename( $filename ) );
 			if ( ! empty( $clean_name ) ) {

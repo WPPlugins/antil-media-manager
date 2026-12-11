@@ -32,7 +32,7 @@ class ANTILMM_Cloud_Explorer {
 	}
 
 	/**
-	 * Reset attachment_id to 0 when an attachment is permanently deleted from WordPress.
+	 * Remove cloud explorer index row when an attachment is permanently deleted from WordPress.
 	 *
 	 * @param int $post_id Attachment ID.
 	 */
@@ -43,10 +43,10 @@ class ANTILMM_Cloud_Explorer {
 		global $wpdb;
 		$table = self::get_table_name();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->update(
+		$wpdb->delete(
 			$table,
-			array( 'attachment_id' => 0 ),
-			array( 'attachment_id' => (int) $post_id )
+			array( 'attachment_id' => (int) $post_id ),
+			array( '%d' )
 		);
 	}
 
@@ -211,7 +211,7 @@ class ANTILMM_Cloud_Explorer {
 	}
 
 	/**
-	 * AJAX handler to sync and index cloud files into database.
+	 * AJAX handler to sync and index cloud files into database using fast bulk SQL.
 	 */
 	public function ajax_sync_cloud_explorer() {
 		check_ajax_referer( 'antilmm_nonce', 'security' );
@@ -224,73 +224,116 @@ class ANTILMM_Cloud_Explorer {
 		self::create_table();
 		$table = self::get_table_name();
 
+		// 1. Delete all ghost/orphan rows whose attachment is missing, trashed, or unlinked (attachment_id = 0).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$attachments = $wpdb->get_results(
-			"SELECT p.ID, p.post_author, p.post_title, p.post_mime_type, p.post_date,
-			        pm1.meta_value AS drive_id, pm2.meta_value AS drive_url
-			 FROM {$wpdb->posts} p
-			 LEFT JOIN {$wpdb->postmeta} pm1 ON p.ID = pm1.post_id AND pm1.meta_key = '_antilmm_drive_file_id'
-			 LEFT JOIN {$wpdb->postmeta} pm2 ON p.ID = pm2.post_id AND pm2.meta_key = '_antilmm_drive_url'
-			 WHERE p.post_type = 'attachment' AND pm1.meta_value IS NOT NULL AND pm1.meta_value != ''"
-		);
-
-		$synced = 0;
-		foreach ( $attachments as $att ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$existing = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE drive_id = %s', $table, $att->drive_id ) );
-			$user_id  = absint( $att->post_author ) ? absint( $att->post_author ) : 1;
-			$proxied  = ANTILMM_Proxy::get_proxied_url( $user_id, $att->drive_id, 0, $att->post_title );
-
-			if ( $existing ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				$wpdb->update(
-					$table,
-					array(
-						'attachment_id' => $att->ID,
-						'proxied_url'   => $proxied,
-					),
-					array( 'id' => $existing )
-				);
-			} else {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-				$wpdb->insert(
-					$table,
-					array(
-						'user_id'       => $user_id,
-						'attachment_id' => $att->ID,
-						'drive_id'      => $att->drive_id,
-						'file_name'     => $att->post_title,
-						'file_type'     => $att->post_mime_type,
-						'file_size'     => 0,
-						'drive_url'     => $att->drive_url,
-						'proxied_url'   => $proxied,
-						'source'        => 'library',
-						'created_at'    => $att->post_date,
-					)
-				);
-			}
-			$synced++;
-		}
-
-		// Clean ghost attachment IDs during sync.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query(
+		$cleaned = (int) $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE %i f
+				"DELETE f FROM %i f
 				 LEFT JOIN %i p ON f.attachment_id = p.ID AND p.post_type = 'attachment' AND p.post_status != 'trash'
-				 SET f.attachment_id = 0
-				 WHERE f.attachment_id > 0 AND p.ID IS NULL",
+				 WHERE f.attachment_id = 0 OR p.ID IS NULL",
 				$table,
 				$wpdb->posts
 			)
 		);
 
+		// 2. Normalize any legacy /antilmm-media/ proxy URLs and sync titles from Media Library.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET proxied_url = REPLACE(proxied_url, '/antilmm-media/', '/amm-media/') WHERE proxied_url LIKE %s",
+				$table,
+				'%/antilmm-media/%'
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i f
+				 INNER JOIN %i p ON f.attachment_id = p.ID
+				 SET f.file_name = p.post_title
+				 WHERE p.post_type = 'attachment' AND p.post_title != ''",
+				$table,
+				$wpdb->posts
+			)
+		);
+
+		// 3. Load existing drive_ids into an O(1) lookup map (avoids cross-table collation issues).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$existing_drive_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT drive_id FROM %i', $table ) );
+		$existing_map       = ! empty( $existing_drive_ids ) ? array_flip( $existing_drive_ids ) : array();
+
+		// 3. Fetch active cloud-offloaded attachments from wp_posts/wp_postmeta (same collation).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$attachments = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.ID, p.post_author, p.post_title, p.post_mime_type, p.post_date,
+				        pm1.meta_value AS drive_id, pm2.meta_value AS drive_url
+				 FROM %i p
+				 INNER JOIN %i pm1 ON p.ID = pm1.post_id AND pm1.meta_key = '_antilmm_drive_file_id'
+				 LEFT JOIN %i pm2 ON p.ID = pm2.post_id AND pm2.meta_key = '_antilmm_drive_url'
+				 WHERE p.post_type = 'attachment'
+				   AND p.post_status != 'trash'
+				   AND pm1.meta_value IS NOT NULL
+				   AND pm1.meta_value != ''",
+				$wpdb->posts,
+				$wpdb->postmeta,
+				$wpdb->postmeta
+			)
+		);
+
+		$missing = array();
+		if ( ! empty( $attachments ) ) {
+			foreach ( $attachments as $att ) {
+				if ( ! isset( $existing_map[ $att->drive_id ] ) ) {
+					$existing_map[ $att->drive_id ] = true;
+					$missing[]                      = $att;
+				}
+			}
+		}
+
+		$synced = 0;
+		if ( ! empty( $missing ) ) {
+			$batches = array_chunk( $missing, 500 );
+			foreach ( $batches as $batch ) {
+				$placeholders = array();
+				$values       = array( $table );
+				foreach ( $batch as $att ) {
+					$user_id        = absint( $att->post_author ) ? absint( $att->post_author ) : 1;
+					$proxied        = ANTILMM_Proxy::get_proxied_url( $user_id, $att->drive_id, 0, $att->post_title );
+					$placeholders[] = '(%d, %d, %s, %s, %s, %d, %s, %s, %s, %s)';
+					$values[]       = $user_id;
+					$values[]       = (int) $att->ID;
+					$values[]       = (string) $att->drive_id;
+					$values[]       = (string) $att->post_title;
+					$values[]       = (string) $att->post_mime_type;
+					$values[]       = 0;
+					$values[]       = (string) $att->drive_url;
+					$values[]       = (string) $proxied;
+					$values[]       = 'library';
+					$values[]       = (string) $att->post_date;
+					$synced++;
+				}
+				$sql = 'INSERT INTO %i (user_id, attachment_id, drive_id, file_name, file_type, file_size, drive_url, proxied_url, source, created_at) VALUES ' . implode( ', ', $placeholders );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+				$wpdb->query( $wpdb->prepare( $sql, $values ) );
+			}
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$total_active = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(id) FROM %i', $table ) );
+
 		wp_send_json_success(
 			array(
+				'synced'  => $synced,
+				'cleaned' => $cleaned,
+				'total'   => $total_active,
 				'message' => sprintf(
-					/* translators: %d: Number of synced media files */
-					__( 'Synced %d items successfully.', 'antil-media-manager' ),
-					$synced
+					/* translators: 1: Newly synced items, 2: Cleaned ghost rows, 3: Total active cloud items */
+					__( 'Resync complete: Synced %1$d, Cleaned %2$d ghost rows (Active: %3$d).', 'antil-media-manager' ),
+					$synced,
+					$cleaned,
+					$total_active
 				),
 			)
 		);
@@ -454,13 +497,12 @@ class ANTILMM_Cloud_Explorer {
 		$table           = self::get_table_name();
 		$current_user_id = get_current_user_id();
 
-		// Auto-reconcile deleted or trashed attachments from WordPress Media Library.
+		// Auto-reconcile and remove deleted or trashed attachments from WordPress Media Library.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query(
 			$wpdb->prepare(
-				"UPDATE %i f
+				"DELETE f FROM %i f
 				 LEFT JOIN %i p ON f.attachment_id = p.ID AND p.post_type = 'attachment' AND p.post_status != 'trash'
-				 SET f.attachment_id = 0
 				 WHERE f.attachment_id > 0 AND p.ID IS NULL",
 				$table,
 				$wpdb->posts
@@ -468,7 +510,7 @@ class ANTILMM_Cloud_Explorer {
 		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$files = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE source != 'library' ORDER BY created_at DESC, id DESC LIMIT 500", $table ) );
+		$files = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY created_at DESC, id DESC LIMIT 500', $table ) );
 		if ( ! is_array( $files ) ) {
 			$files = array();
 		}
@@ -965,7 +1007,7 @@ class ANTILMM_Cloud_Explorer {
 		self::create_table();
 		$table = self::get_table_name();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$total_files = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(id) FROM %i WHERE source != 'library'", $table ) );
+		$total_files = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(id) FROM %i', $table ) );
 		?>
 		<div class="amm-sidebar-card">
 			<h3 class="amm-sidebar-title">

@@ -1,6 +1,6 @@
 /**
  * Antil Media Manager - Universal Media Uploader & Confirm Preview Modal
- * Version: 1.0.2.4
+ * Version: 1.0.2.5
  */
 (function (window, document) {
     'use strict';

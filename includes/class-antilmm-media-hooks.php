@@ -398,7 +398,7 @@ class ANTILMM_Media_Hooks {
 	}
 
 	/**
-	 * Resolve /antilmm-media/{uid}/{file_id}... URLs back to their WordPress Attachment ID.
+	 * Resolve /amm-media/{uid}/{file_id}... URLs back to their WordPress Attachment ID.
 	 *
 	 * @param int    $post_id Resolved post ID.
 	 * @param string $url     Attachment URL.
@@ -409,7 +409,7 @@ class ANTILMM_Media_Hooks {
 			return $post_id;
 		}
 
-		if ( preg_match( '#/antilmm-media/\d+/([a-zA-Z0-9_-]+)#i', $url, $matches ) ) {
+		if ( preg_match( '#/amm-media/\d+/([a-zA-Z0-9_-]+)#i', $url, $matches ) ) {
 			$drive_file_id = sanitize_text_field( $matches[1] );
 			global $wpdb;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching

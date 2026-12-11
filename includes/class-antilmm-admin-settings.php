@@ -1015,7 +1015,7 @@ class ANTILMM_Admin_Settings {
 
 								if ( empty( $sample_base ) ) {
 									$cur_uid     = get_current_user_id() ? get_current_user_id() : 1;
-									$sample_base = home_url( "/antilmm-media/{$cur_uid}/1SampleGoogleDriveFileId/sample-image." );
+									$sample_base = home_url( "/amm-media/{$cur_uid}/1SampleGoogleDriveFileId/sample-image." );
 								}
 								?>
 								<div class="amm-preview-box">
@@ -1075,7 +1075,7 @@ class ANTILMM_Admin_Settings {
 									<div class="amm-tip-title"><?php esc_html_e( 'Custom Nginx Static Rules (Optional)', 'antil-media-manager' ); ?></div>
 									<div class="amm-tip-desc">
 										<?php esc_html_e( 'If your Nginx server intercepts image extensions before WordPress, add this block to your Nginx site config:', 'antil-media-manager' ); ?>
-										<pre style="margin-top:6px; padding:8px; background:#0f172a; color:#e2e8f0; border-radius:6px; font-size:11px; overflow-x:auto;">location ^~ /antilmm-media/ {
+										<pre style="margin-top:6px; padding:8px; background:#0f172a; color:#e2e8f0; border-radius:6px; font-size:11px; overflow-x:auto;">location ^~ /amm-media/ {
     try_files $uri /index.php?$args;
 }</pre>
 									</div>

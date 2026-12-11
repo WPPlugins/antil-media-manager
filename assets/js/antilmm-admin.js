@@ -1,6 +1,6 @@
 /**
  * Antil Media Manager - Admin Settings, Cloud Explorer & Bulk Migrator
- * Version: 1.0.2.4
+ * Version: 1.0.2.5
  */
 (function ($, window, document) {
     'use strict';
@@ -79,7 +79,7 @@
                     $.post(ajaxUrl, {
                         action: 'antilmm_exchange_gdrive_code',
                         code: resp.code,
-                        nonce: cfg.nonce || ''
+                        security: cfg.nonce || ''
                     }).done(function (res) {
                         if (res && res.success) {
                             if (typeof onSuccess === 'function') {
@@ -120,7 +120,7 @@
             $btn.prop('disabled', true);
             $.post(ajaxUrl, {
                 action: 'antilmm_disconnect_gdrive',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 if (res && res.success) {
                     window.location.reload();
@@ -189,7 +189,7 @@
 
             $.post(ajaxUrl, {
                 action: 'antilmm_repair_metadata',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 $btn.prop('disabled', false).html(origHtml);
                 if (res && res.success) {
@@ -235,25 +235,32 @@
             var userFilter = $('#amm-user-status-filters').val() || 'all';
             var search = ($('#ammExplorerSearch').val() || '').trim().toLowerCase();
 
-            $('.amm-media-card, .amm-list-row').each(function () {
+            $('.amm-file-card, .amm-list-row').each(function () {
                 var $el = $(this);
                 var name = String($el.data('name') || '');
                 var cat = String($el.data('category') || '');
                 var unattached = String($el.data('unattached') || '0');
                 var isMine = String($el.data('is-mine') || '0');
+                var userId = parseInt($el.data('user-id') || '0', 10) || 0;
                 var date = String($el.data('date') || '');
 
                 var show = true;
                 if (catFilter === 'unattached') {
                     show = (unattached === '1');
+                } else if (catFilter === 'mine') {
+                    show = (isMine === '1');
+                } else if (catFilter === 'trash') {
+                    show = false;
                 } else if (catFilter !== 'all') {
                     show = (cat === catFilter);
                 }
                 if (show && dateFilter !== 'all') {
                     show = (date === dateFilter);
                 }
-                if (show && userFilter === 'mine') {
-                    show = (isMine === '1');
+                if (show && userFilter === 'registered') {
+                    show = (userId > 0);
+                } else if (show && userFilter === 'orphan') {
+                    show = (userId <= 0 || unattached === '1');
                 }
                 if (show && search) {
                     show = name.indexOf(search) !== -1;
@@ -308,14 +315,22 @@
         $('#ammBtnSyncExplorer').on('click', function () {
             var $btn = $(this);
             var origHtml = $btn.html();
-            $btn.prop('disabled', true).text(i18n.syncing_repairing || 'Syncing...');
+            $btn.prop('disabled', true).html('<span class="spinner is-active" style="float:none;margin:0 6px 0 0;"></span>' + (i18n.syncing_repairing || 'Syncing...'));
 
             $.post(ajaxUrl, {
                 action: 'antilmm_sync_cloud_explorer',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 if (res && res.success) {
-                    window.location.reload();
+                    var msg = (res.data && res.data.message) ? res.data.message : 'Resync complete.';
+                    $('#ammSyncResultNotice').remove();
+                    var $notice = $('<div id="ammSyncResultNotice" class="notice notice-success is-dismissible" style="margin:12px 0;"><p></p></div>');
+                    $notice.find('p').text(msg);
+                    $wrap.prepend($notice);
+                    $btn.html(origHtml);
+                    setTimeout(function () {
+                        window.location.reload();
+                    }, 1200);
                 } else {
                     $btn.prop('disabled', false).html(origHtml);
                     if (res && res.data && res.data.need_auth) {
@@ -340,7 +355,7 @@
             $.post(ajaxUrl, {
                 action: 'antilmm_import_to_library',
                 drive_id: driveId,
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 if (res && res.success) {
                     window.location.reload();
@@ -406,7 +421,7 @@
                 $.post(ajaxUrl, {
                     action: 'antilmm_delete_cloud_file',
                     drive_id: id,
-                    nonce: cfg.nonce || ''
+                    security: cfg.nonce || ''
                 }).always(function (res) {
                     if (res && res.success) {
                         $('#amm-card-' + id + ', #amm-row-' + id).fadeOut(200, function () {
@@ -463,7 +478,7 @@
             $btn.prop('disabled', true).text(i18n.checking_disk || 'Checking disk...');
             $.post(ajaxUrl, {
                 action: 'antilmm_recalculate_storage',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 $btn.prop('disabled', false).text(i18n.check_live_space || 'Check Live Space');
                 if (res && res.success && res.data) {
@@ -484,7 +499,7 @@
         function refreshStats(cb) {
             $.post(ajaxUrl, {
                 action: 'antilmm_get_migration_stats',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 if (res && res.success && res.data) {
                     var d = res.data;
@@ -516,7 +531,7 @@
             $btn.prop('disabled', true);
             $.post(ajaxUrl, {
                 action: 'antilmm_reset_migration_skipped',
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 $btn.prop('disabled', false);
                 if (res && res.success) {
@@ -540,7 +555,7 @@
                 action: 'antilmm_process_migration_batch',
                 batch_size: batchSize,
                 delete_local: deleteLocal,
-                nonce: cfg.nonce || ''
+                security: cfg.nonce || ''
             }).done(function (res) {
                 if (!res || !res.success) {
                     isRunning = false;
